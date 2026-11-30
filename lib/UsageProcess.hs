@@ -75,19 +75,22 @@ weeklyWindow = 7 * 24 * 3600
 clamp01 :: Double -> Double
 clamp01 = max 0 . min 1
 
-renderBar :: Int -> Double -> Double -> String
-renderBar width remFrac paceFrac =
+renderBar :: Int -> Double -> Maybe Double -> String
+renderBar width remFrac mPaceFrac =
   "[" ++ [charAt i | i <- [0 .. width - 1]] ++ "]"
   where
     remIdx :: Int
     remIdx = round (clamp01 remFrac * fromIntegral width)
 
-    paceIdx :: Int
-    paceIdx = min (width - 1) (max 0 (round (clamp01 paceFrac * fromIntegral (width - 1))))
+    mPaceIdx :: Maybe Int
+    mPaceIdx =
+      fmap
+        (\p -> min (width - 1) (max 0 (round (clamp01 p * fromIntegral (width - 1)))))
+        mPaceFrac
 
     charAt :: Int -> Char
     charAt i
-      | i == paceIdx = '│'
+      | Just i == mPaceIdx = '│'
       | i < remIdx = '█'
       | otherwise = '░'
 
@@ -109,13 +112,12 @@ formatDuration dt
 formatUsage :: UTCTime -> NominalDiffTime -> String -> Usage -> String
 formatUsage now window label u =
   printf
-    "%-17s %s %5.1f%% left | pace %5.1f%% (%+6.1f%%) | %s"
+    "%-17s %s %5.1f%% left\n%s%s"
     label
-    (renderBar 30 remFrac paceFrac)
+    (renderBar 30 remFrac mPaceFrac)
     (remFrac * 100)
-    (paceFrac * 100)
-    (headroom * 100)
-    resetText
+    (replicate 18 ' ')
+    detailText
   where
     remFrac :: Double
     remFrac = clamp01 (realToFrac (remaining u))
@@ -126,13 +128,17 @@ formatUsage now window label u =
     toReset :: NominalDiffTime
     toReset = max 0 (min window rawToReset)
 
-    paceFrac :: Double
-    paceFrac
-      | window <= 0 = 0
-      | otherwise = clamp01 (realToFrac (toReset / window))
+    mPaceFrac :: Maybe Double
+    mPaceFrac
+      | rawToReset <= 0 || window <= 0 = Nothing
+      | otherwise = Just (clamp01 (realToFrac (toReset / window)))
 
-    headroom :: Double
-    headroom = remFrac - paceFrac
+    detailText :: String
+    detailText = case mPaceFrac of
+      Nothing -> resetText
+      Just paceFrac ->
+        let headroom = remFrac - paceFrac
+         in printf "pace %5.1f%% (%+6.1f%%) | %s" (paceFrac * 100) (headroom * 100) resetText
 
     resetText :: String
     resetText
@@ -143,7 +149,10 @@ formatUsageTable :: UTCTime -> UsageTable -> String
 formatUsageTable now table =
   unlines
     [ formatUsage now fiveHourWindow "Gemini 5h" (fiveHour table),
+      "",
       formatUsage now weeklyWindow "Gemini Weekly" (weekly table),
+      "",
       formatUsage now fiveHourWindow "Claude/GPT 5h" (claudeFiveHour table),
+      "",
       formatUsage now weeklyWindow "Claude/GPT Weekly" (claudeWeekly table)
     ]

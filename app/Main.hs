@@ -10,7 +10,7 @@ import UsageProcess (UsageTable, formatUsageTable)
 
 main :: IO ()
 main = do
-  (code, out, err) <- readProcessWithExitCode "agy" ["-p", "/usage", "--output-format", "json"] ""
+  (code, out, err) <- readProcessWithExitCode "agy" ["usage", "--output-format", "json"] ""
   case code of
     ExitFailure n -> do
       hPutStrLn stderr ("agy failed with exit code " ++ show n ++ ": " ++ err)

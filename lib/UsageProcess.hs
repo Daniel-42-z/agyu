@@ -10,7 +10,7 @@ module UsageProcess
   )
 where
 
-import Data.Aeson (FromJSON (..), Object, Value (Object), withObject, (.:))
+import Data.Aeson (FromJSON (..), Object, Value (Object), withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -19,7 +19,7 @@ import Text.Printf (printf)
 
 data Usage = Usage
   { remaining :: Float,
-    reset :: UTCTime
+    reset :: Maybe UTCTime
   }
   deriving (Show, Eq)
 
@@ -35,7 +35,7 @@ instance FromJSON Usage where
   parseJSON = withObject "Usage" $ \o ->
     Usage
       <$> o .: "remaining_fraction"
-      <*> o .: "reset_time"
+      <*> o .:? "reset_time"
 
 instance FromJSON UsageTable where
   parseJSON = withObject "UsageResponse" $ \o -> do
@@ -122,16 +122,18 @@ formatUsage now window label u =
     remFrac :: Double
     remFrac = clamp01 (realToFrac (remaining u))
 
-    rawToReset :: NominalDiffTime
-    rawToReset = diffUTCTime (reset u) now
-
-    toReset :: NominalDiffTime
-    toReset = max 0 (min window rawToReset)
+    mToReset :: Maybe NominalDiffTime
+    mToReset = do
+      r <- reset u
+      let raw = diffUTCTime r now
+      if raw <= 0
+        then Nothing
+        else Just (min window raw)
 
     mPaceFrac :: Maybe Double
     mPaceFrac
-      | rawToReset <= 0 || window <= 0 = Nothing
-      | otherwise = Just (clamp01 (realToFrac (toReset / window)))
+      | window <= 0 = Nothing
+      | otherwise = (\toReset -> clamp01 (realToFrac (toReset / window))) <$> mToReset
 
     detailText :: String
     detailText = case mPaceFrac of
@@ -141,9 +143,9 @@ formatUsage now window label u =
          in printf "pace %5.1f%% (%+6.1f%%) | %s" (paceFrac * 100) (headroom * 100) resetText
 
     resetText :: String
-    resetText
-      | rawToReset <= 0 = "reset"
-      | otherwise = "resets in " ++ formatDuration toReset
+    resetText = case mToReset of
+      Nothing -> "reset"
+      Just toReset -> "resets in " ++ formatDuration toReset
 
 formatUsageTable :: UTCTime -> UsageTable -> String
 formatUsageTable now table =
